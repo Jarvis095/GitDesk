@@ -1,4 +1,4 @@
-# GitDesk
+# GitDesk 
 
 A fast, native Git client for Windows, macOS and Linux, written in Rust with Zed’s GPUI. GitDesk keeps the GitHub Desktop habits you already know: review a change side by side, stage just the lines you want, commit, and push. It adds the tools GitHub Desktop leaves out.
 
