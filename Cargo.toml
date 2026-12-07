@@ -1,6 +1,6 @@
 [package]
 name = "gitdesk"
-version = "1.3.0"
+version = "1.4.0"
 edition = "2024"
 description = "An independent take on GitHub Desktop made in Rust with Zed's GPUI"
 license = "MIT"
