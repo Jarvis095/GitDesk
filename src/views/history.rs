@@ -164,22 +164,33 @@ impl GitDesk {
 
     pub(crate) fn history(&self, repo: &git::Snapshot, compact: bool, cx: &mut Context<Self>) -> Div {
         let query = self.filter.read(cx).value().to_lowercase();
+        let searching = self.history_search;
+        let hits = self.history_hits.as_deref();
         let shown: Vec<usize> = repo
             .commits
             .iter()
             .enumerate()
             .filter(|(_, c)| {
-                [&c.subject, &c.author, &c.short]
-                    .iter()
-                    .any(|value| value.to_lowercase().contains(&query))
+                if searching {
+                    // Git already matched the changed lines; an empty query shows everything.
+                    query.is_empty() || hits.is_some_and(|hits| hits.contains(&c.id))
+                } else {
+                    [&c.subject, &c.author, &c.short]
+                        .iter()
+                        .any(|value| value.to_lowercase().contains(&query))
+                }
             })
             .map(|(ix, _)| ix)
             .collect();
         let matches = shown.len();
         let list = if matches == 0 {
             section(
-                if repo.commits.is_empty() {
+                if searching && !query.is_empty() && hits.is_none() {
+                    "Looking through the changes…"
+                } else if repo.commits.is_empty() {
                     "No commits yet"
+                } else if searching && !query.is_empty() {
+                    "No commit changes this text"
                 } else {
                     "No matching commits"
                 },
@@ -213,7 +224,9 @@ impl GitDesk {
                         plural(repo.commits.len(), "commit", "commits")
                     },
                     // The status bar already says when there is no upstream.
-                    if repo.upstream.is_empty() {
+                    if searching {
+                        format!("{} change this text", plural(matches, "commit", "commits"))
+                    } else if repo.upstream.is_empty() {
                         String::new()
                     } else if repo.unpushed.is_empty() {
                         "All pushed".to_owned()
@@ -292,6 +305,21 @@ impl GitDesk {
                                 app.show_graph = !app.show_graph;
                                 cx.notify();
                             },
+                        )
+                        .ghost(),
+                    )
+                    .child(
+                        self.action(
+                            "history-search",
+                            if self.history_search {
+                                "Changed lines"
+                            } else {
+                                "Search changed lines"
+                            },
+                            self.history_search,
+                            repo.commits.is_empty(),
+                            cx,
+                            |app, _, cx| app.toggle_history_search(cx),
                         )
                         .ghost(),
                     ),
@@ -389,9 +417,13 @@ impl GitDesk {
             let bisecting = repo.operation == Some("Bisect");
             actions = actions.child(self.menu("commit-actions", "Commit actions", cx, || {
                 let (copy, tag, branch, github) = (sha.clone(), sha.clone(), sha.clone(), sha.clone());
+                let formatting = sha.clone();
                 let mut menu = vec![
                     entry("Copy commit SHA", move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                    }),
+                    entry("Mark as formatting commit", move |app, w, cx| {
+                        app.mark_formatting(formatting.clone(), w, cx)
                     }),
                     entry("Create tag", move |app, w, cx| {
                         app.open_form(Form::NewTag(tag.clone()), w, cx)

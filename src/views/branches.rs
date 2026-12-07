@@ -203,7 +203,7 @@ impl GitDesk {
                     .flex_wrap()
                     .p_3()
                     .gap_2()
-                    .border_t_2()
+                    .border_t_1()
                     .border_color(rule(cx))
                     .bg(cx.theme().muted)
                     .child(self.action(
@@ -590,7 +590,7 @@ impl GitDesk {
                         .px_5()
                         .py_3()
                         .gap_2()
-                        .border_t_2()
+                        .border_t_1()
                         .border_color(rule(cx))
                         .child(
                             div()

@@ -1,8 +1,11 @@
+use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -1736,11 +1739,50 @@ pub fn ignore(root: &Path, pattern: &str) -> Result<String> {
     Ok(format!("Added {pattern} to .gitignore."))
 }
 
-/// Names who last changed every line of one file, one blame row per line.
-pub fn blame(root: &Path, path: &str) -> Result<String> {
-    Ok(format_blame(&git(
+/// Names who last changed every line of one file, one blame row per line. With `skip`, the
+/// commits listed in `.git-blame-ignore-revs` are stepped over.
+pub fn blame(root: &Path, path: &str, skip: bool) -> Result<String> {
+    let mut args = vec!["blame", "--porcelain"];
+    if skip {
+        args.extend(["--ignore-revs-file", BLAME_IGNORE]);
+    }
+    args.extend(["--", path]);
+    Ok(format_blame(&git(root, &args)?))
+}
+
+/// The file that lists commits blame should step over: formatting runs and the like.
+pub const BLAME_IGNORE: &str = ".git-blame-ignore-revs";
+
+/// Appends a commit to `.git-blame-ignore-revs`, once.
+pub fn ignore_revision(root: &Path, id: &str) -> Result<String> {
+    let file = root.join(BLAME_IGNORE);
+    let mut listed = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("Could not read {BLAME_IGNORE}. {error}")),
+    };
+    let short = id.chars().take(7).collect::<String>();
+    if listed.lines().any(|line| line.trim() == id) {
+        return Ok(format!("{short} is already in {BLAME_IGNORE}."));
+    }
+    if !listed.is_empty() && !listed.ends_with('\n') {
+        listed.push('\n');
+    }
+    listed.push_str(id);
+    listed.push('\n');
+    std::fs::write(&file, listed)
+        .map_err(|error| format!("Could not update {BLAME_IGNORE}. {error}"))?;
+    Ok(format!(
+        "Added {short} to {BLAME_IGNORE}. Commit that file to share it."
+    ))
+}
+
+/// Ids of the commits that changed the number of times `needle` occurs, newest first.
+pub fn pickaxe(root: &Path, needle: &str) -> Result<Vec<String>> {
+    let search = format!("-S{needle}");
+    Ok(lines(git(
         root,
-        &["blame", "--porcelain", "--", path],
+        &["log", "-n", "200", "-i", &search, "--format=%H", "--"],
     )?))
 }
 
@@ -2220,6 +2262,363 @@ pub fn line_patch(file_header: &str, hunk: &str, index: usize, discard: bool) ->
     ))
 }
 
+/// One likely secret in a line that was added. `value` is already masked for display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Secret {
+    pub path: String,
+    pub line: u32,
+    pub kind: &'static str,
+    pub value: String,
+}
+
+/// What GitDesk's X-Ray page found in the repository.
+#[derive(Default)]
+pub struct Xray {
+    /// The largest files tracked at HEAD, biggest first.
+    pub biggest: Vec<(String, u64)>,
+    /// Local branches whose newest commit is old: name, date, and whether HEAD contains it.
+    pub stale: Vec<(String, String, bool)>,
+    /// Commits still in the reflog but on no branch.
+    pub lost: Vec<Lost>,
+    /// Secrets in the staged and unstaged changes, and in new files.
+    pub secrets: Vec<Secret>,
+}
+
+/// A commit the reflog remembers but no ref keeps.
+#[derive(Clone)]
+pub struct Lost {
+    pub id: String,
+    pub short: String,
+    pub date: String,
+    pub subject: String,
+    pub action: String,
+    pub author: String,
+}
+
+/// What a push would send: the commits, the files, and the secrets among them.
+pub struct Dossier {
+    pub commits: Vec<(String, String, String)>,
+    pub files: Vec<(char, String)>,
+    pub secrets: Vec<Secret>,
+}
+
+fn masked(value: &str) -> String {
+    let count = value.chars().count();
+    if count <= 12 {
+        return value.to_owned();
+    }
+    let start: String = value.chars().take(4).collect();
+    let end: String = value.chars().skip(count - 4).collect();
+    format!("{start}…{end}")
+}
+
+/// Credentials worth stopping for. Specific tokens come before the generic assignment, so a
+/// line that is both is named once, by its kind.
+static SECRET_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+    [
+        (r"\bAKIA[0-9A-Z]{16}\b", "AWS access key"),
+        (r"\bgh[pousr]_[A-Za-z0-9]{36,}\b", "GitHub token"),
+        (r"\bgithub_pat_[A-Za-z0-9_]{22,}\b", "GitHub token"),
+        (r"\bsk-ant-[A-Za-z0-9_-]{20,}\b", "Anthropic key"),
+        (r"\bsk_live_[A-Za-z0-9]{16,}\b", "Stripe live key"),
+        (r"\bsk-[A-Za-z0-9]{20,}\b", "API key"),
+        (r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b", "Slack token"),
+        (r"\bAIza[0-9A-Za-z_-]{35}\b", "Google API key"),
+        (r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----", "Private key"),
+        (
+            r#"(?i)\b(?:api[_-]?key|secret|token|password|passwd)\b\s*[:=]\s*["']?[A-Za-z0-9_\-/+=.]{16,}"#,
+            "Credential",
+        ),
+    ]
+    .map(|(pattern, kind)| (Regex::new(pattern).expect("a valid secret pattern"), kind))
+    .to_vec()
+});
+
+fn scan_line(text: &str, path: &str, line: u32) -> Option<Secret> {
+    let mut found = Vec::new();
+    for (pattern, kind) in SECRET_PATTERNS.iter() {
+        // The generic assignment adds nothing when a named token already matched.
+        if *kind == "Credential" && !found.is_empty() {
+            continue;
+        }
+        for hit in pattern.find_iter(text) {
+            found.push((*kind, masked(hit.as_str())));
+        }
+    }
+    let (kind, value) = found.into_iter().next()?;
+    Some(Secret {
+        path: path.to_owned(),
+        line,
+        kind,
+        value,
+    })
+}
+
+fn scan_diff(diff: &str) -> Vec<Secret> {
+    let mut path = String::new();
+    let mut line = 0u32;
+    let mut found = Vec::new();
+    for raw in diff.lines() {
+        let raw = raw.trim_end_matches('\r');
+        if let Some(next) = raw.strip_prefix("+++ b/") {
+            path = next.to_owned();
+            continue;
+        }
+        if raw.starts_with("+++ ") || raw.starts_with("--- ") {
+            continue;
+        }
+        if let Some(next) = raw.strip_prefix("@@").and_then(|rest| rest.split('+').nth(1)) {
+            line = next
+                .split([',', ' '])
+                .next()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(1);
+            continue;
+        }
+        if let Some(text) = raw.strip_prefix('+') {
+            if !path.is_empty()
+                && let Some(secret) = scan_line(text, &path, line)
+            {
+                found.push(secret);
+            }
+            line += 1;
+        }
+    }
+    found
+}
+
+/// Reads the added lines of a diff for secrets. Only added lines count: a key that was
+/// already committed is not news.
+fn secrets_in(root: &Path, args: &[&str]) -> Result<Vec<Secret>> {
+    let diff = git(root, args)?;
+    Ok(scan_diff(&diff))
+}
+
+pub fn staged_secrets(root: &Path) -> Result<Vec<Secret>> {
+    secrets_in(
+        root,
+        &["diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff"],
+    )
+}
+
+fn untracked(root: &Path) -> Vec<Secret> {
+    let Ok(list) = git(root, &["ls-files", "--others", "--exclude-standard", "-z"]) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for path in list.split_terminator('\0').take(200) {
+        let Ok(bytes) = std::fs::read(root.join(path)) else {
+            continue;
+        };
+        if bytes.len() > 1_000_000 || bytes.contains(&0) {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        for (ix, line) in text.lines().enumerate() {
+            if let Some(secret) = scan_line(line, path, ix as u32 + 1) {
+                found.push(secret);
+            }
+        }
+    }
+    found
+}
+
+/// Secrets in everything not committed: staged, unstaged and new files.
+pub fn work_secrets(root: &Path) -> Result<Vec<Secret>> {
+    let mut found = secrets_in(
+        root,
+        &["diff", "--unified=0", "--no-color", "--no-ext-diff"],
+    )?;
+    found.extend(staged_secrets(root)?);
+    found.extend(untracked(root));
+    found.sort_by(|a, b| (&a.path, a.line, a.kind).cmp(&(&b.path, b.line, b.kind)));
+    found.dedup_by(|a, b| a.path == b.path && a.line == b.line);
+    Ok(found)
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default()
+}
+
+/// The largest tracked file, an old branch, a commit on no branch, and a secret in the
+/// working tree: what a doctor would look at before anything goes wrong.
+pub fn xray(root: &Path) -> Result<Xray> {
+    let mut report = Xray::default();
+    let current = git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if let Ok(tree) = git(root, &["ls-tree", "-r", "-l", "-z", "HEAD"]) {
+        for entry in tree.split_terminator('\0') {
+            if let Some((meta, path)) = entry.split_once('\t')
+                && let Some(size) = meta.split_whitespace().nth(3).and_then(|v| v.parse().ok())
+                && size >= 256 * 1024
+            {
+                report.biggest.push((path.to_owned(), size));
+            }
+        }
+        report.biggest.sort_by(|a, b| b.1.cmp(&a.1));
+        report.biggest.truncate(20);
+    }
+    let merged: HashSet<String> = git(root, &["branch", "--merged", "HEAD", "--format=%(refname:short)"])
+        .map(|output| lines(output).into_iter().collect())
+        .unwrap_or_default();
+    if let Ok(output) = git(
+        root,
+        &[
+            "for-each-ref",
+            "--sort=committerdate",
+            "--format=%(refname:short)%09%(committerdate:short)%09%(committerdate:unix)",
+            "refs/heads/",
+        ],
+    ) {
+        let cutoff = unix_now().saturating_sub(90 * 24 * 60 * 60);
+        for entry in lines(output) {
+            let fields: Vec<&str> = entry.split('\t').collect();
+            let [name, date, at] = fields.as_slice() else {
+                continue;
+            };
+            if *name == current || matches!(*name, "main" | "master") {
+                continue;
+            }
+            if at.parse::<u64>().unwrap_or(u64::MAX) > cutoff {
+                continue;
+            }
+            report
+                .stale
+                .push(((*name).to_owned(), (*date).to_owned(), merged.contains(*name)));
+            if report.stale.len() == 20 {
+                break;
+            }
+        }
+    }
+    let reachable: HashSet<String> = git(root, &["rev-list", "--all"])
+        .map(|output| lines(output).into_iter().collect())
+        .unwrap_or_default();
+    let mut seen: HashSet<String> = HashSet::new();
+    if let Ok(output) = git(
+        root,
+        &[
+            "reflog",
+            "-n",
+            "500",
+            "--date=short",
+            "--format=%H%x00%h%x00%an%x00%cd%x00%gs",
+            "HEAD",
+        ],
+    ) {
+        for entry in output.lines() {
+            let fields: Vec<&str> = entry.split('\0').collect();
+            let [id, short, author, date, action] = fields.as_slice() else {
+                continue;
+            };
+            if !seen.insert((*id).to_owned()) || reachable.contains(*id) {
+                continue;
+            }
+            report.lost.push(Lost {
+                id: (*id).to_owned(),
+                short: (*short).to_owned(),
+                date: (*date).to_owned(),
+                subject: git(root, &["show", "-s", "--format=%s", id])
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned(),
+                action: (*action).to_owned(),
+                author: (*author).to_owned(),
+            });
+            if report.lost.len() == 20 {
+                break;
+            }
+        }
+    }
+    // Objects no ref and no reflog remembers, which the reflog walk above cannot see.
+    if report.lost.len() < 20
+        && let Ok(output) = git(root, &["fsck", "--unreachable", "--no-reflogs", "--no-progress"])
+    {
+        for line in output.lines() {
+            let Some(id) = line.strip_prefix("unreachable commit ") else {
+                continue;
+            };
+            if !seen.insert(id.to_owned()) || reachable.contains(id) {
+                continue;
+            }
+            let meta = git(root, &["show", "-s", "--date=short", "--format=%an%x00%cd%x00%s", id])
+                .unwrap_or_default();
+            let fields: Vec<&str> = meta.trim().split('\0').collect();
+            let [author, date, subject] = fields.as_slice() else {
+                continue;
+            };
+            report.lost.push(Lost {
+                id: id.to_owned(),
+                short: id.chars().take(7).collect(),
+                date: (*date).to_owned(),
+                subject: (*subject).to_owned(),
+                action: "dangling".to_owned(),
+                author: (*author).to_owned(),
+            });
+            if report.lost.len() == 20 {
+                break;
+            }
+        }
+    }
+    report.secrets = work_secrets(root)?;
+    Ok(report)
+}
+
+/// Creates `name` at `id` without switching to it, so the current work stays put.
+pub fn restore_commit(root: &Path, name: &str, id: &str) -> Result<String> {
+    git(root, &["check-ref-format", "--branch", name])?;
+    git(root, &["branch", "--", name, id])
+}
+
+/// The empty tree of this repository's hash algorithm, so an unpublished branch can be
+/// compared against nothing.
+fn empty_tree(root: &Path) -> Result<String> {
+    let mut command = process("git", root);
+    command.args(["mktree"]);
+    feed(command, "git", "")
+}
+
+/// Everything a push would send: commits, files and secrets. `upstream` empty means the
+/// branch has never been pushed.
+pub fn push_dossier(root: &Path, upstream: &str) -> Result<Dossier> {
+    let base = if upstream.is_empty() {
+        empty_tree(root)?.trim().to_owned()
+    } else {
+        git(root, &["rev-parse", "--verify", upstream])?.trim().to_owned()
+    };
+    let range = format!("{base}..HEAD");
+    let commits = git(root, &["log", "--format=%h%x00%an%x00%s", &range])?
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split('\0').collect();
+            let [short, author, subject] = fields.as_slice() else {
+                return None;
+            };
+            Some(((*short).to_owned(), (*author).to_owned(), (*subject).to_owned()))
+        })
+        .collect();
+    let files = git(root, &["diff", "--name-status", "--no-renames", &range])?
+        .lines()
+        .filter_map(|line| {
+            let (kind, path) = line.split_once('\t')?;
+            Some((kind.chars().next()?, path.to_owned()))
+        })
+        .collect();
+    let secrets = secrets_in(
+        root,
+        &["diff", "--unified=0", "--no-color", "--no-ext-diff", &range],
+    )?;
+    Ok(Dossier {
+        commits,
+        files,
+        secrets,
+    })
+}
+
 #[cfg(test)]
 mod preview_tests {
     use super::*;
@@ -2284,8 +2683,9 @@ mod preview_tests {
 #[cfg(test)]
 mod changed_files_tests {
     use super::{
-        ChangedFiles, Commit, FileRow, Plan, Rewrite, Snapshot, Transfer, backup,
-        first_bad_commit, fit, format_blame, ignore_pattern, transfer_line, worktree_status,
+        ChangedFiles, Commit, FileRow, Plan, Rewrite, Snapshot, Transfer, backup, blame,
+        first_bad_commit, fit, format_blame, ignore_pattern, ignore_revision, pickaxe,
+        push_dossier, restore_commit, staged_secrets, transfer_line, worktree_status, xray,
     };
 
     #[test]
@@ -2365,6 +2765,99 @@ mod changed_files_tests {
             super::git(&root, args).unwrap();
         }
         root
+    }
+
+    #[test]
+    fn only_added_lines_are_scanned_for_secrets() {
+        let root = repository("secrets", "app.txt", "key = old\n");
+        let text = "key = old\nkey = ⟦APIKEY_27sbwkh4mzq1x9de⟧\n"
+            .replace("⟦APIKEY_", "sk_live_")
+            .replace('⟧', "");
+        std::fs::write(root.join("app.txt"), &text).unwrap();
+        super::git(&root, &["add", "--", "app.txt"]).unwrap();
+        let found = staged_secrets(&root).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].line, found[0].kind), (2, "Stripe live key"));
+        assert!(found[0].value.contains('…'), "the value is masked");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_commit_reset_away_is_lost_and_can_be_restored() {
+        let root = repository("lost", "app.txt", "one\n");
+        std::fs::write(root.join("app.txt"), "one\ntwo\n").unwrap();
+        super::git(&root, &["commit", "-am", "Second"]).unwrap();
+        let tip = super::git(&root, &["rev-parse", "HEAD"]).unwrap().trim().to_owned();
+        super::git(&root, &["reset", "--hard", "HEAD~1"]).unwrap();
+        let report = xray(&root).unwrap();
+        assert!(report.lost.iter().any(|lost| lost.id == tip), "the commit is on no branch");
+        restore_commit(&root, "recovered", &tip).unwrap();
+        let branches = super::git(&root, &["branch", "--list", "recovered"]).unwrap();
+        assert!(branches.contains("recovered"));
+        assert!(xray(&root).unwrap().lost.iter().all(|lost| lost.id != tip));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_push_dossier_lists_what_never_was_pushed() {
+        let root = repository("dossier", "app.txt", "one\n");
+        std::fs::write(root.join("app.txt"), "one\ntoken = sk_live_h7ygrzjxq1w2e3r4\n".replace("⟦APIKEY_", "sk_live_").replace('⟧', "")).unwrap();
+        super::git(&root, &["commit", "-am", "Add token"]).unwrap();
+        let dossier = push_dossier(&root, "").unwrap();
+        assert_eq!(dossier.commits.len(), 2);
+        assert!(dossier.files.iter().any(|(kind, path)| *kind == 'A' && path == "app.txt"));
+        assert!(dossier.secrets.iter().any(|secret| secret.line == 2));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pickaxe_search_finds_the_commits_that_changed_a_line() {
+        let root = repository("pickaxe", "app.txt", "nothing\n");
+        std::fs::write(root.join("app.txt"), "walrus\n").unwrap();
+        super::git(&root, &["commit", "-am", "Add walrus"]).unwrap();
+        std::fs::write(root.join("app.txt"), "nothing\n").unwrap();
+        super::git(&root, &["commit", "-am", "Drop walrus"]).unwrap();
+        let hits = pickaxe(&root, "walrus").unwrap();
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        assert_eq!(pickaxe(&root, "narwhal").unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_marked_formatting_commit_is_stepped_over_by_blame() {
+        let root = repository("format", "app.txt", "one\ntwo\n");
+        std::fs::write(root.join("app.txt"), "one\nTWO\n").unwrap();
+        super::git(
+            &root,
+            &["-c", "user.name=Format", "commit", "-am", "Format everything"],
+        )
+        .unwrap();
+        let formatting = super::git(&root, &["rev-parse", "HEAD"]).unwrap().trim().to_owned();
+        ignore_revision(&root, &formatting).unwrap();
+        assert!(ignore_revision(&root, &formatting).unwrap().contains("already"));
+        let listed = std::fs::read_to_string(root.join(super::BLAME_IGNORE)).unwrap();
+        assert_eq!(listed.matches(&formatting).count(), 1);
+        assert!(blame(&root, "app.txt", false).unwrap().contains("Format"));
+        assert!(!blame(&root, "app.txt", true).unwrap().contains("Format"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_dangling_commit_is_found_and_restored() {
+        let root = repository("dangling", "app.txt", "one\n");
+        let id = super::git(&root, &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Loose"])
+            .unwrap()
+            .trim()
+            .to_owned();
+        let report = xray(&root).unwrap();
+        assert!(
+            report.lost.iter().any(|lost| lost.id == id && lost.action == "dangling"),
+            "{:?}",
+            report.lost.len()
+        );
+        restore_commit(&root, "recovered-loose", &id).unwrap();
+        assert!(!xray(&root).unwrap().lost.iter().any(|lost| lost.id == id));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod chrome;
 mod history;
 mod pulls;
 mod settings;
+mod xray;
 
 /// How long a menu or a dialog takes to arrive, on the ease-out curve the
 /// component library gives its own dropdowns. The animation element lands on its
@@ -66,7 +67,7 @@ fn grouped_count(value: usize) -> String {
     }
     digits
 }
-fn plural(count: usize, one: &str, many: &str) -> String {
+pub(crate) fn plural(count: usize, one: &str, many: &str) -> String {
     format!(
         "{} {}",
         grouped_count(count),
@@ -78,8 +79,8 @@ fn heading(label: impl Into<SharedString>) -> Div {
     let label = label.into();
     div()
         .font_family(DISPLAY)
-        .text_size(px(24.))
-        .line_height(px(28.))
+        .text_size(px(20.))
+        .line_height(px(24.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(readable(format!("heading-{label}"), label))
 }
@@ -130,21 +131,17 @@ fn empty(title: &str, help: &str, cx: &App) -> Div {
 }
 /// The structural rule between regions, drawn in the ink itself.
 fn rule(cx: &App) -> Hsla {
-    cx.theme().foreground
+    cx.theme().foreground.opacity(0.16)
 }
-/// Text colours of a list row: its ink and the quieter one. A selected row is inverted.
-fn row_inks(selected: bool, cx: &App) -> (Hsla, Hsla) {
+/// Text colours of a list row: its ink and the quieter one, the same selected or not.
+fn row_inks(_selected: bool, cx: &App) -> (Hsla, Hsla) {
     let theme = cx.theme();
-    if selected {
-        (theme.background, theme.background.opacity(0.72))
-    } else {
-        (theme.foreground, theme.muted_foreground)
-    }
+    (theme.foreground, theme.muted_foreground)
 }
 fn list_style(button: Button, selected: bool, cx: &App) -> Button {
     let theme = cx.theme();
     let (fill, hover) = if selected {
-        (theme.foreground, theme.foreground)
+        (theme.muted, theme.muted)
     } else {
         (theme.transparent, theme.accent)
     };
@@ -252,7 +249,7 @@ enum RefLine {
     Stash(usize),
 }
 
-/// One line of a page's list: a hairline below it, inverted while it is the selected one.
+/// One line of a page's list: a hairline below it, a surface step while it is the selected one.
 fn list_row(selected: bool, cx: &App) -> Div {
     let theme = cx.theme();
     let (ink, _) = row_inks(selected, cx);
@@ -265,7 +262,7 @@ fn list_row(selected: bool, cx: &App) -> Div {
         .border_b_1()
         .border_color(theme.border)
         .text_color(ink)
-        .when(selected, |line| line.bg(theme.foreground))
+        .when(selected, |line| line.bg(theme.muted))
         .when(!selected, |line| line.hover(move |style| style.bg(hover)))
 }
 /// A button inside a list row. The row paints hover and selection, so the button stays clear.
@@ -290,8 +287,8 @@ fn title(label: impl Into<SharedString>, narrow: bool) -> Div {
     div()
         .min_w_0()
         .font_family(DISPLAY)
-        .text_size(px(if narrow { 24. } else { 30. }))
-        .line_height(px(if narrow { 28. } else { 34. }))
+        .text_size(px(if narrow { 20. } else { 24. }))
+        .line_height(px(if narrow { 24. } else { 28. }))
         .font_weight(FontWeight::SEMIBOLD)
         .child(readable(format!("heading-{label}"), label))
 }
@@ -328,11 +325,7 @@ fn segmented(cx: &App) -> Div {
 /// A bordered button that opens a menu.
 fn checkbox(checked: bool, selected: bool, cx: &App) -> Div {
     let (ink, _) = row_inks(selected, cx);
-    let paper = if selected {
-        cx.theme().foreground
-    } else {
-        cx.theme().background
-    };
+    let paper = cx.theme().background;
     div()
         .flex()
         .items_center()
@@ -505,6 +498,7 @@ fn file_menu(
     staged: bool,
     count: usize,
     editors: &[editors::Editor],
+    skip_blame: bool,
 ) -> Vec<MenuEntry> {
     let mut menu = Vec::new();
     let path = file.path.clone();
@@ -564,12 +558,24 @@ fn file_menu(
     }
     let blame_path = path.clone();
     menu.push(None);
-    menu.push(entry("Show blame", move |app, w, cx| {
-        let path = blame_path.clone();
-        app.inspect(format!("Blame · {path}"), w, cx, move |root| {
-            git::blame(root, &path).map(String::from)
-        });
-    }));
+    if skip_blame {
+        let path = path.clone();
+        menu.push(entry("Show blame, skipping formatting", move |app, w, cx| {
+            let path = path.clone();
+            app.inspect(format!("Blame · {path}"), w, cx, move |root| {
+                git::blame(root, &path, true).map(String::from)
+            });
+        }));
+    }
+    menu.push(entry(
+        if skip_blame { "Show blame in full" } else { "Show blame" },
+        move |app, w, cx| {
+            let path = blame_path.clone();
+            app.inspect(format!("Blame · {path}"), w, cx, move |root| {
+                git::blame(root, &path, false).map(String::from)
+            });
+        },
+    ));
     let reveal = path.clone();
     menu.push(None);
     menu.push(entry(REVEAL, move |app, w, cx| {
@@ -612,11 +618,9 @@ fn file_status(change: char, cx: &App) -> (&'static str, &'static str, Hsla) {
     }
 }
 /// The boxed status letter every file list leads with. A conflict is the one filled box.
-fn status_box(change: char, selected: bool, cx: &App) -> Div {
+fn status_box(change: char, cx: &App) -> Div {
     let (_, letter, color) = file_status(change, cx);
-    let (ink, _) = row_inks(selected, cx);
-    let color = if selected { ink } else { color };
-    let filled = change == 'U' && !selected;
+    let filled = change == 'U';
     div()
         .flex()
         .items_center()
@@ -629,7 +633,7 @@ fn status_box(change: char, selected: bool, cx: &App) -> Div {
         .when(filled, |d| d.bg(color))
         .text_color(if filled { cx.theme().background } else { color })
         .font_family(cx.theme().mono_font_family.clone())
-        .font_weight(FontWeight::BOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(11.))
         .line_height(px(14.))
         .child(letter)
@@ -895,6 +899,9 @@ impl Render for GitDesk {
             (Page::History, Some(repo)) => {
                 self.history(repo, window.viewport_size().width < scaled(990., cx), cx)
             }
+            (Page::Xray, Some(repo)) => {
+                self.xray(repo, window.viewport_size().width < scaled(990., cx), cx)
+            }
             (Page::Branches, Some(repo)) => {
                 self.branches(repo, window.viewport_size().width < scaled(990., cx), cx)
             }
@@ -926,7 +933,7 @@ impl Render for GitDesk {
             .min_h(px(28.))
             .flex_shrink_0()
             .text_size(px(13.))
-            .border_t_2()
+            .border_t_1()
             .border_color(rule(cx))
             .child(
                 div()
@@ -1065,7 +1072,7 @@ impl Render for GitDesk {
                 .max_h(relative(1.))
                 .overflow_y_scrollbar()
                 .h_auto()
-                .border_2()
+                .border_1()
                 .border_color(rule(cx))
                 .rounded(px(12.))
                 .bg(cx.theme().background)
@@ -1095,7 +1102,7 @@ impl Render for GitDesk {
                 }))
                 .w(px(460.))
                 .max_w_full()
-                .border_2()
+                .border_1()
                 .border_color(rule(cx))
                 .rounded(px(12.))
                 .bg(cx.theme().background)
@@ -1541,7 +1548,7 @@ fn diff_row_pair(
             0..1,
             HighlightStyle {
                 color: Some(sign),
-                font_weight: Some(FontWeight::BOLD),
+                font_weight: Some(FontWeight::SEMIBOLD),
                 ..Default::default()
             },
         )
@@ -1551,7 +1558,7 @@ fn diff_row_pair(
             range,
             HighlightStyle {
                 background_color: Some(sign.opacity(0.26)),
-                font_weight: Some(FontWeight::BOLD),
+                font_weight: Some(FontWeight::SEMIBOLD),
                 ..Default::default()
             },
         )

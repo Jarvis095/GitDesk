@@ -419,7 +419,7 @@ impl GitDesk {
                     .flex_wrap()
                     .p_3()
                     .gap_2()
-                    .border_t_2()
+                    .border_t_1()
                     .border_color(rule(cx))
                     .bg(cx.theme().muted)
                     .child(create)

@@ -160,7 +160,7 @@ impl GitDesk {
             button.primary().child(
                 div()
                     .text_color(color)
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(label),
             )
         } else {
@@ -280,6 +280,7 @@ impl GitDesk {
             (Page::Repositories, "icons/folder.svg"),
             (Page::Changes, "icons/file-text.svg"),
             (Page::History, "icons/clock.svg"),
+            (Page::Xray, "icons/scan.svg"),
             (Page::Branches, "icons/git-branch.svg"),
             (Page::PullRequests, "icons/git-pull-request.svg"),
         ] {
@@ -346,7 +347,7 @@ impl GitDesk {
             .gap_2()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .border_b_2()
+            .border_b_1()
             .border_color(rule(cx))
             .child(
                 div()
@@ -356,7 +357,7 @@ impl GitDesk {
                     .px_4()
                     .font_family(DISPLAY)
                     .text_size(px(20.))
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child("GitDesk"),
             );
         if self.wants_sign_in() {
@@ -374,7 +375,7 @@ impl GitDesk {
                     .named(self.page_label(next))
                     .h(px(36.))
                     .px_4()
-                    .rounded(px(18.))
+                    .rounded(cx.theme().radius)
                     .disabled(self.busy)
                     .label(self.page_label(next))
                     .on_click(cx.listener(move |app, _, w, cx| app.navigate(next, w, cx))),
@@ -400,7 +401,7 @@ impl GitDesk {
                     .min_w(px(if compact { 96. } else { 120. }))
                     .max_w(px(280.))
                     .px_4()
-                    .rounded(px(18.))
+                    .rounded(cx.theme().radius)
                     .justify_start()
                     .child(
                         div()
@@ -465,7 +466,7 @@ impl GitDesk {
                     .when(waiting, |b| b.primary().border_1())
                     .disabled(self.busy)
                     .h(px(36.))
-                    .rounded(px(18.))
+                    .rounded(cx.theme().radius)
                     .px_4()
                     .child(icons::glyph(
                         icon,
@@ -673,7 +674,7 @@ impl GitDesk {
                     )
                     .child(
                         div()
-                            .border_t_2()
+                            .border_t_1()
                             .border_color(rule(cx))
                             .child(list.h(px((count as f32 * (ROW + 1.)).min(4. * (ROW + 1.))))),
                     )
@@ -816,7 +817,7 @@ impl GitDesk {
                 .py_3()
                 .gap_2()
                 .bg(cx.theme().muted)
-                .border_b_2()
+                .border_b_1()
                 .border_color(rule(cx))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(form.title()))
                 .child(
@@ -1086,7 +1087,7 @@ impl GitDesk {
                     .pt_3()
                     .pb_3()
                     .gap_3()
-                    .border_b_2()
+                    .border_b_1()
                     .border_color(rule(cx))
                     .child(title(
                         plural(self.recent.len(), "repository", "repositories"),

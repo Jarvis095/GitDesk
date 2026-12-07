@@ -617,7 +617,7 @@ impl GitDesk {
                     .child(
                         column()
                             .mt_3()
-                            .border_t_2()
+                            .border_t_1()
                             .border_color(rule(cx))
                             .children(settings),
                     ),

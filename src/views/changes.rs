@@ -121,6 +121,9 @@ impl GitDesk {
         let view = cx.weak_entity();
         let target = file.clone();
         let editors = self.editors.clone();
+        let skip_blame = self
+            .root()
+            .is_some_and(|root| root.join(git::BLAME_IGNORE).is_file());
         let content = row()
             .w_full()
             .h(px(ROW))
@@ -130,7 +133,7 @@ impl GitDesk {
             .border_b_1()
             .border_color(cx.theme().border)
             .text_color(ink)
-            .when(is_selected, |r| r.bg(cx.theme().foreground))
+            .when(is_selected, |r| r.bg(cx.theme().muted))
             .when(!is_selected, |r| {
                 r.hover(|style| style.bg(cx.theme().accent))
             })
@@ -144,7 +147,7 @@ impl GitDesk {
                     .child(format!("{number:02}")),
             )
             .child(stage)
-            .child(status_box(change, is_selected, cx))
+            .child(status_box(change, cx))
             .child(div().flex_1().min_w_0().overflow_hidden().child(click))
             .when(mixed, |r| {
                 r.child(
@@ -167,7 +170,7 @@ impl GitDesk {
             .id(("file-row", index * 2 + usize::from(staged)))
             .w_full()
             .child(content.context_menu(move |menu, _, _| {
-                popup(menu, &view, file_menu(&target, staged, count, &editors))
+                popup(menu, &view, file_menu(&target, staged, count, &editors, skip_blame))
             }))
     }
 
@@ -284,7 +287,7 @@ impl GitDesk {
                     .pl_3()
                     .pr(px(GUTTER))
                     .justify_between()
-                    .border_t_2()
+                    .border_t_1()
                     .border_color(rule(cx))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(readable(
@@ -441,6 +444,24 @@ impl GitDesk {
             for (ix, broken) in breaks.iter().enumerate() {
                 commit = commit.child(rule_note(format!("rule-break-{ix}"), broken.clone(), true, cx));
             }
+            if !self.leaks.is_empty() {
+                let first = &self.leaks[0];
+                commit = commit.child(
+                    rule_note(
+                        "leak-warning",
+                        if self.leaks.len() == 1 {
+                            format!("Looks like a {} in {}:{}. Commit will ask first.", first.kind, first.path, first.line)
+                        } else {
+                            format!("{} possible secrets in the staged lines, starting at {}:{}. Commit will ask first.", self.leaks.len(), first.path, first.line)
+                        },
+                        false,
+                        cx,
+                    )
+                    .child(self.action("leak-review", "Review", false, false, cx, |app, w, cx| {
+                        app.navigate(Page::Xray, w, cx)
+                    })),
+                );
+            }
             commit = commit
                 .child(
                     self.action(
@@ -567,7 +588,7 @@ impl GitDesk {
                     .id("commit-composer")
                     .flex_shrink_0()
                     .bg(cx.theme().muted)
-                    .border_t_2()
+                    .border_t_1()
                     .border_color(rule(cx))
                     .when(short, |c| {
                         c.max_h(viewport.height * if expanded { 0.47 } else { 0.40 })
@@ -699,7 +720,7 @@ impl GitDesk {
     /// being staged. A filled stop has reached the remote.
     pub(crate) fn tracking_strip(&self, repo: &git::Snapshot, narrow: bool, cx: &App) -> Div {
         let theme = cx.theme();
-        let ink = theme.foreground;
+        let ink = theme.muted_foreground;
         let stop = |filled: bool, color: Hsla| {
             div()
                 .size(px(10.))
@@ -710,11 +731,12 @@ impl GitDesk {
                 .when(filled, |d| d.bg(color))
         };
         let mut strip = row()
-            .h(px(38.))
+            .h(px(36.))
             .flex_shrink_0()
             .px_5()
             .gap_2()
             .bg(theme.muted)
+            .text_color(theme.muted_foreground)
             .text_size(px(13.))
             .overflow_hidden();
         for commit in repo
@@ -730,7 +752,6 @@ impl GitDesk {
                     div()
                         .flex_shrink_0()
                         .font_family(theme.mono_font_family.clone())
-                        .font_weight(FontWeight::BOLD)
                         .text_size(px(12.))
                         .child(commit.short.clone()),
                 )
@@ -739,7 +760,7 @@ impl GitDesk {
                 } else {
                     commit.subject.clone()
                 }))
-                .child(div().w(px(24.)).h(px(2.)).flex_shrink_0().bg(ink));
+                .child(div().w(px(24.)).h(px(1.)).flex_shrink_0().bg(ink.opacity(0.6)));
         }
         let staged = repo.files.staged_count;
         let next = if let Some(operation) = repo.operation {
@@ -756,12 +777,14 @@ impl GitDesk {
             .child(
                 div()
                     .flex_shrink_0()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
                     .child("Next"),
             )
             .child(
                 div()
                     .flex_shrink_0()
+                    .text_color(theme.foreground)
                     .child(readable("next-commit", next)),
             )
     }
@@ -845,7 +868,7 @@ impl GitDesk {
             let marker = git::conflict_marker(line).filter(|mark| inside || *mark == '<');
             if index == ix {
                 return if marker.is_some() {
-                    row(line).bg(cx.theme().accent).font_weight(FontWeight::BOLD)
+                    row(line).bg(cx.theme().accent).font_weight(FontWeight::SEMIBOLD)
                 } else if inside {
                     row(line).bg(cx.theme().muted)
                 } else {
@@ -950,7 +973,7 @@ impl GitDesk {
                 underline: None,
                 strikethrough: None,
             };
-            let size = scaled(if narrow { 24. } else { 30. }, cx);
+            let size = scaled(if narrow { 20. } else { 24. }, cx);
             let line = window.text_system().shape_line(text.into(), size, &[run], None);
             line.width.ceil()
         };
@@ -963,7 +986,7 @@ impl GitDesk {
         let mut toolbar = row()
             .flex_wrap()
             .flex_shrink_0()
-            .min_h(px(if narrow { 56. } else { 68. }))
+            .min_h(px(if narrow { 48. } else { 56. }))
             .px_5()
             .py_2()
             .gap_x_3()
@@ -974,8 +997,8 @@ impl GitDesk {
                     .min_w_0()
                     .flex_basis(title_width)
                     .font_family(DISPLAY)
-                    .text_size(px(if narrow { 24. } else { 30. }))
-                    .line_height(px(if narrow { 28. } else { 34. }))
+                    .text_size(px(if narrow { 20. } else { 24. }))
+                    .line_height(px(if narrow { 24. } else { 28. }))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when(!folder.is_empty(), |path| {
                         path.child(
@@ -1000,7 +1023,6 @@ impl GitDesk {
                     .flex_shrink_0()
                     .child(status_box(
                         if file.has_conflict() { 'U' } else { status },
-                        false,
                         cx,
                     ))
                     .child(caption(
@@ -1053,7 +1075,10 @@ impl GitDesk {
             })
             .child(self.menu("file-actions", "File actions", cx, || {
                 let count = self.group_size(&file.path, staged);
-                file_menu(&file, staged, count, &self.editors)
+                let skip_blame = self
+                    .root()
+                    .is_some_and(|root| root.join(git::BLAME_IGNORE).is_file());
+                file_menu(&file, staged, count, &self.editors, skip_blame)
             }));
         if self.details.title.is_empty() {
             toolbar = toolbar.child(self.action("load-diff", "Load diff", false, false, cx, {
@@ -1552,7 +1577,7 @@ impl GitDesk {
             return row()
                 .min_h(px(32.))
                 .px_3()
-                .border_t_2()
+                .border_t_1()
                 .border_color(rule(cx))
                 .font_family(cx.theme().font_family.clone())
                 .child(

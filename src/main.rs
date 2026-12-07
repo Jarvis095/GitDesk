@@ -254,7 +254,7 @@ impl Appearance {
             theme.muted = rgb(if dark { 0x1a231e } else { 0xe9e7de }).into();
             theme.muted_foreground = rgb(if dark { 0x9aa69e } else { 0x66716a }).into();
             theme.border = rgb(if dark { 0x2e3a32 } else { 0xe0ded5 }).into();
-            theme.input = rgb(if dark { 0xb9c2bb } else { 0x191f1c }).into();
+            theme.input = rgb(if dark { 0x66756b } else { 0x8c9189 }).into();
             theme.accent = rgb(if dark { 0x1d2b23 } else { 0xe0f0e8 }).into();
             theme.accent_foreground = theme.foreground;
             theme.secondary = theme.muted;
@@ -323,6 +323,7 @@ enum Page {
     Repositories,
     Changes,
     History,
+    Xray,
     Branches,
     PullRequests,
     Settings,
@@ -334,6 +335,7 @@ impl Page {
             Self::Repositories => "Repositories",
             Self::Changes => "Changes",
             Self::History => "History",
+            Self::Xray => "X-Ray",
             Self::Branches => "Branches",
             Self::PullRequests => "Pull requests",
             Self::Settings => "Settings",
@@ -358,6 +360,8 @@ enum Form {
     NewBranch(Option<String>),
     RenameBranch(String),
     NewTag(String),
+    /// Puts a lost commit back on a new branch.
+    RestoreCommit(String),
     NewWorktree,
     /// Gives the worktree at this path another folder name.
     RenameWorktree(String),
@@ -387,6 +391,7 @@ impl Form {
             Self::NewBranch(_) => "New branch",
             Self::RenameBranch(_) => "Rename branch",
             Self::NewTag(_) => "Create tag",
+            Self::RestoreCommit(_) => "Restore lost commit",
             Self::NewWorktree => "Create worktree",
             Self::RenameWorktree(_) => "Rename worktree",
             Self::Remote => "Change origin URL",
@@ -399,6 +404,7 @@ impl Form {
             Self::Clone => ("Repository URL", Some("Destination folder (must be new)")),
             Self::NewBranch(_) | Self::RenameBranch(_) => ("Branch name", None),
             Self::NewTag(_) => ("Tag name", None),
+            Self::RestoreCommit(_) => ("Branch name", None),
             Self::NewWorktree => ("New folder path", Some("New branch name")),
             Self::RenameWorktree(_) => ("New folder name", None),
             Self::Remote => ("Remote URL", None),
@@ -515,6 +521,16 @@ struct GitDesk {
     /// these; the diff still shows `current_file`.
     selected: HashSet<(String, bool)>,
     history_id: Option<String>,
+    /// Whether History filters to commits that changed the filter text, and their ids.
+    history_search: bool,
+    history_hits: Option<Vec<String>>,
+    history_task: Option<Task<()>>,
+    history_generation: u64,
+    /// What X-Ray last found, while it is scanning, or the reason it could not.
+    xray: Option<git::Result<git::Xray>>,
+    xray_task: Option<Task<()>>,
+    /// Secrets in the staged changes, so the commit bar and composer can warn.
+    leaks: Vec<git::Secret>,
     /// GitHub's picture of each commit's author, by commit id.
     avatars: std::collections::HashMap<String, std::sync::Arc<Image>>,
     /// The repository and the pushed commit the pictures were asked for, so that each is
@@ -686,7 +702,11 @@ impl GitDesk {
         let clone_search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Find a repository"));
         cx.observe(&clone_search, |_, _, cx| cx.notify()).detach();
-        cx.observe(&filter, |_app, _, cx| cx.notify()).detach();
+        cx.observe(&filter, |app, _, cx| {
+            app.search_history(cx);
+            cx.notify();
+        })
+        .detach();
         let message =
             cx.new(|cx| InputState::new(window, cx).placeholder("Summary of these changes"));
         let image_slider = cx.new(|_| SliderState::new().min(0.).max(100.).default_value(50.));
@@ -809,6 +829,13 @@ impl GitDesk {
             current_file: None,
             selected: HashSet::new(),
             history_id: None,
+            history_search: false,
+            history_hits: None,
+            history_task: None,
+            history_generation: 0,
+            xray: None,
+            xray_task: None,
+            leaks: Vec::new(),
             history_run: Vec::new(),
             avatars: Default::default(),
             avatars_for: None,
@@ -1228,6 +1255,15 @@ impl GitDesk {
             self.commit_scroll = UniformListScrollHandle::new();
             self.load_avatars(window, cx);
         }
+        if page == Page::Xray {
+            self.load_xray(window, cx);
+        }
+        if page == Page::Changes {
+            self.refresh_leaks(cx);
+        }
+        if page == Page::History {
+            self.search_history(cx);
+        }
         self.menu = None;
         if page == Page::Settings && self.settings_tab == SettingsTab::Accounts {
             self.refresh_accounts(cx);
@@ -1249,6 +1285,7 @@ impl GitDesk {
                     Page::Repositories => "Search repositories",
                     Page::Changes => "Filter files",
                     Page::History => "Filter commits",
+                    Page::Xray => "Filter findings",
                     Page::Branches => "Filter branches",
                     Page::PullRequests => "Filter pull requests",
                     _ => "Filter",
@@ -1550,6 +1587,12 @@ impl GitDesk {
         let saved = self.save_recent();
         self.file_scroll = UniformListScrollHandle::new();
         self.repo = Some(repo);
+        self.xray = None;
+        self.xray_task = None;
+        self.leaks.clear();
+        self.history_generation += 1;
+        self.history_task = None;
+        self.history_hits = None;
         self.pull_task = None;
         self.pull_requests = None;
         self.show_branch_tools = false;
@@ -2097,6 +2140,117 @@ impl GitDesk {
         self.mutate("Refreshing…", window, cx, |_| Ok(String::new()));
     }
 
+    /// Scans the staged changes again for the warning above Commit.
+    fn refresh_leaks(&mut self, cx: &mut Context<Self>) {
+        self.leaks = self
+            .root()
+            .and_then(|root| git::staged_secrets(&root).ok())
+            .unwrap_or_default();
+        cx.notify();
+    }
+
+    /// Runs the pickaxe search in the background when History is filtering by change. Results
+    /// from a newer query replace older ones.
+    fn search_history(&mut self, cx: &mut Context<Self>) {
+        self.history_generation += 1;
+        let generation = self.history_generation;
+        self.history_task = None;
+        self.history_hits = None;
+        if !self.history_search || self.page != Page::History {
+            return;
+        }
+        let Some(root) = self.root() else {
+            return;
+        };
+        let needle = self.filter.read(cx).value().to_string();
+        if needle.is_empty() {
+            self.history_hits = Some(Vec::new());
+            return;
+        }
+        let work = cx.background_executor().spawn(async move {
+            git::pickaxe(&root, &needle).unwrap_or_default()
+        });
+        self.history_task = Some(cx.spawn(async move |view, cx| {
+            let ids = work.await;
+            let _ = view.update(cx, |app, cx| {
+                if app.history_generation != generation {
+                    return;
+                }
+                app.history_task = None;
+                app.history_hits = Some(ids);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Turns the change search on or off and runs it again.
+    fn toggle_history_search(&mut self, cx: &mut Context<Self>) {
+        self.history_search = !self.history_search;
+        self.search_history(cx);
+        cx.notify();
+    }
+
+    /// Reads the repository for X-Ray in the background. A scan already running keeps it.
+    fn load_xray(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else {
+            return;
+        };
+        if self.xray_task.is_some() {
+            return;
+        }
+        self.xray = None;
+        cx.notify();
+        let work = cx.background_executor().spawn(async move { git::xray(&root) });
+        self.xray_task = Some(cx.spawn_in(window, async move |view, cx| {
+            let report = work.await;
+            let _ = view.update_in(cx, |app, window, cx| {
+                app.xray = Some(report);
+                app.xray_task = None;
+                // The scan may find a stale branch or a secret, so the composer is told too.
+                app.refresh_leaks(cx);
+                let _ = window;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Opens the branch form with a name already in it for a lost commit.
+    fn restore_lost(&mut self, lost: &git::Lost, window: &mut Window, cx: &mut Context<Self>) {
+        let (id, short) = (lost.id.clone(), lost.short.clone());
+        self.open_form(Form::RestoreCommit(id), window, cx);
+        self.field.update(cx, |input, cx| {
+            input.set_value(format!("recovered-{short}"), window, cx);
+        });
+    }
+
+    /// Adds a commit to `.git-blame-ignore-revs`, so blame can step over it.
+    fn mark_formatting(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.mutate("Marking formatting commit…", window, cx, move |root| {
+            git::ignore_revision(root, &id)
+        });
+    }
+
+    /// Deletes a stale local branch. The tip stays in the reflog, so X-Ray can bring it back.
+    fn delete_stale(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let detail = if !self.repo.as_ref().is_some_and(|repo| repo.local.contains(&name)) {
+            String::new()
+        } else {
+            format!("{name} has not moved in three months. Its tip stays recoverable in X-Ray's lost commits.")
+        };
+        self.ask(
+            &format!("Delete branch {name}?"),
+            &detail,
+            "Delete branch",
+            window,
+            cx,
+            move |app, window, cx| {
+                app.mutate("Deleting branch…", window, cx, move |root| {
+                    git::git(root, &["branch", "-D", "--", &name])
+                })
+            },
+        );
+    }
+
     fn mutate(
         &mut self,
         label: &str,
@@ -2124,6 +2278,12 @@ impl GitDesk {
                     .or_else(|| snapshot.as_ref().err().cloned());
                 if let Ok(snapshot) = snapshot {
                     app.replace_snapshot(snapshot, cx);
+                }
+                app.refresh_leaks(cx);
+                if app.page == Page::Xray {
+                    app.xray = None;
+                    app.xray_task = None;
+                    app.load_xray(window, cx);
                 }
                 if failure.is_none()
                     && let Some((what, before)) = undoable
@@ -2522,23 +2682,62 @@ impl GitDesk {
     }
 
     fn push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tags = self.repo.as_ref().map(|repo| repo.unpushed_tags.join(", ")).unwrap_or_default();
-        let detail = if tags.is_empty() {
-            "GitDesk will push only the current branch to its configured upstream, or to origin if it is unpublished.".to_owned()
-        } else {
-            format!("GitDesk will push the current branch to its configured upstream, or to origin if it is unpublished, and the tags made here: {tags}.")
+        let Some(root) = self.root() else {
+            return;
         };
-        self.ask(
-            "Push the current branch?",
-            &detail,
-            "Push",
+        let upstream = self.repo.as_ref().map(|repo| repo.upstream.clone()).unwrap_or_default();
+        let asked = upstream.clone();
+        let tags = self.repo.as_ref().map(|repo| repo.unpushed_tags.join(", ")).unwrap_or_default();
+        self.job(
+            "Looking at what would leave…",
             window,
             cx,
-            |app, window, cx| {
-                let progress = app.watch_progress(cx);
-                app.mutate("Pushing branch…", window, cx, move |root| {
-                    git::push_current(root, false, &progress)
-                })
+            move || git::push_dossier(&root, &asked),
+            move |app, dossier, window, cx| {
+                app.report("Ready", false, cx);
+                let destination = if upstream.is_empty() { "origin" } else { upstream.as_str() };
+                let mut detail = if dossier.commits.is_empty() {
+                    format!("No commits leave; only tags go to {destination}: {tags}.")
+                } else {
+                    format!(
+                        "{} and {} go to {destination}.",
+                        views::plural(dossier.commits.len(), "commit", "commits"),
+                        views::plural(dossier.files.len(), "file", "files")
+                    )
+                };
+                for (kind, path) in dossier.files.iter().take(8) {
+                    detail.push_str(&format!("\n{kind} {path}"));
+                }
+                if dossier.files.len() > 8 {
+                    detail.push_str(&format!("\nand {} more files", dossier.files.len() - 8));
+                }
+                if !dossier.commits.is_empty() {
+                    detail.push_str("\n\nCommits:\n");
+                    for (short, _, subject) in dossier.commits.iter().take(8) {
+                        detail.push_str(&format!("{short} {subject}\n"));
+                    }
+                    if dossier.commits.len() > 8 {
+                        detail.push_str(&format!("and {} more", dossier.commits.len() - 8));
+                    }
+                }
+                if dossier.secrets.is_empty() {
+                    detail.push_str("\nNo secrets spotted in the added lines.");
+                } else {
+                    detail.push_str(&format!("\n{} possible {} in the added lines:\n", dossier.secrets.len(), if dossier.secrets.len() == 1 { "secret" } else { "secrets" }));
+                    for secret in dossier.secrets.iter().take(6) {
+                        detail.push_str(&format!("{}:{}  {}  {}\n", secret.path, secret.line, secret.kind, secret.value));
+                    }
+                    if dossier.secrets.len() > 6 {
+                        detail.push_str(&format!("and {} more", dossier.secrets.len() - 6));
+                    }
+                }
+                let accept = if dossier.secrets.is_empty() { "Push" } else { "Push anyway" };
+                app.ask("Push the current branch?", &detail, accept, window, cx, |app, window, cx| {
+                    let progress = app.watch_progress(cx);
+                    app.mutate("Pushing branch…", window, cx, move |root| {
+                        git::push_current(root, false, &progress)
+                    })
+                });
             },
         );
     }
@@ -2845,13 +3044,14 @@ impl GitDesk {
                 (Some((file, staged)), _) => read(file, staged),
                 (None, _) => (None, None),
             };
-            Ok::<_, String>((snapshot, diff, working))
+            let leaks = git::staged_secrets(&root).unwrap_or_default();
+            Ok::<_, String>((snapshot, diff, working, leaks))
         });
         self.sync_task = Some(cx.spawn(async move |view, cx| {
             let result = work.await;
             let _ = view.update(cx, |app, cx| {
                 app.sync_task = None;
-                let (snapshot, diff, working) = match result {
+                let (snapshot, diff, working, leaks) = match result {
                     Ok(loaded) => loaded,
                     Err(error) => {
                         if !app.busy && app.generation == generation {
@@ -2880,6 +3080,7 @@ impl GitDesk {
                     app.details.reload_working(working);
                 }
                 app.replace_snapshot(snapshot, cx);
+                app.leaks = leaks;
                 cx.notify();
             });
         }));
@@ -3251,6 +3452,11 @@ impl GitDesk {
             Form::NewTag(commit) => self.mutate("Creating tag…", window, cx, move |root| {
                 git::create_tag(root, &a, &commit)
             }),
+            Form::RestoreCommit(id) => {
+                self.mutate("Restoring commit…", window, cx, move |root| {
+                    git::restore_commit(root, &a, &id)
+                })
+            }
             Form::NewWorktree => self.mutate("Creating worktree…", window, cx, move |path| {
                 let destination = Path::new(&a);
                 if !destination.is_absolute() || destination.exists() {
@@ -3313,7 +3519,36 @@ impl GitDesk {
         }
     }
 
-    fn commit(&mut self, amend: bool, window: &Window, cx: &mut Context<Self>) {
+    /// Commits, warning first when the staged lines look like credentials.
+    fn commit(&mut self, amend: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_leaks(cx);
+        if !self.leaks.is_empty() {
+            let count = self.leaks.len();
+            let mut detail = self
+                .leaks
+                .iter()
+                .take(5)
+                .map(|secret| format!("{}:{}  {}  {}", secret.path, secret.line, secret.kind, secret.value))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if count > 5 {
+                detail.push_str(&format!("\nand {} more", count - 5));
+            }
+            detail.push_str("\n\nGitHub's own push protection may catch some, but the commit stays local until then.");
+            self.ask(
+                &format!("Commit {} with {count} possible {}?", if amend { "amend" } else { "these changes" }, if count == 1 { "secret" } else { "secrets" }),
+                &detail,
+                "Commit anyway",
+                window,
+                cx,
+                move |app, window, cx| app.commit_now(amend, window, cx),
+            );
+            return;
+        }
+        self.commit_now(amend, window, cx);
+    }
+
+    fn commit_now(&mut self, amend: bool, window: &Window, cx: &mut Context<Self>) {
         let summary = self.message.read(cx).value();
         if summary.trim().is_empty() {
             self.report("Enter a commit summary.", true, cx);
@@ -3372,6 +3607,7 @@ impl GitDesk {
                 match snapshot {
                     Ok(repo) => {
                         app.replace_snapshot(repo, cx);
+                        app.refresh_leaks(cx);
                         app.report("Commit saved.", false, cx);
                     }
                     Err(error) => {
@@ -3388,6 +3624,7 @@ actions!(
     [
         ShowChanges,
         ShowHistory,
+        ShowXray,
         ShowRepositories,
         ShowBranches,
         ShowSettings,
@@ -3492,6 +3729,7 @@ fn menus(cx: &mut App) {
             items: vec![
                 MenuItem::action("Changes", ShowChanges),
                 MenuItem::action("History", ShowHistory),
+                MenuItem::action("X-Ray", ShowXray),
                 MenuItem::action("Branches", ShowBranches),
                 MenuItem::separator(),
                 MenuItem::action("Repositories", ShowRepositories),
@@ -3587,6 +3825,9 @@ fn shortcuts(cx: &mut App, window: AnyWindowHandle, view: &WeakEntity<GitDesk>) 
     shortcut(cx, "secondary-2", ShowHistory, window, view, true, |app, w, cx| {
         app.navigate(Page::History, w, cx)
     });
+    shortcut(cx, "secondary-3", ShowXray, window, view, true, |app, w, cx| {
+        app.navigate(Page::Xray, w, cx)
+    });
     shortcut(cx, "secondary-b", ShowBranches, window, view, true, |app, w, cx| {
         app.navigate(Page::Branches, w, cx)
     });
@@ -3636,6 +3877,9 @@ impl AssetSource for EmbeddedAssets {
             ) as &[u8]))),
             "icons/clock.svg" => Ok(Some(std::borrow::Cow::Borrowed(include_bytes!(
                 "../assets/icons/clock.svg"
+            ) as &[u8]))),
+            "icons/scan.svg" => Ok(Some(std::borrow::Cow::Borrowed(include_bytes!(
+                "../assets/icons/scan.svg"
             ) as &[u8]))),
             "icons/git-branch.svg" => Ok(Some(std::borrow::Cow::Borrowed(include_bytes!(
                 "../assets/icons/git-branch.svg"
