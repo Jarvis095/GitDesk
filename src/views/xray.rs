@@ -161,6 +161,30 @@ impl GitDesk {
                     );
                 }
 
+                let prunable: Vec<&String> = report
+                    .prunable
+                    .iter()
+                    .filter(|path| query.is_empty() || path.to_lowercase().contains(&query))
+                    .collect();
+                body = body.child(section("Worktrees · folder missing", cx));
+                if prunable.is_empty() {
+                    body = body.child(section("Every worktree still has its folder.", cx));
+                }
+                for path in prunable {
+                    body = body.child(
+                        row()
+                            .gap_3()
+                            .min_h(px(ROW))
+                            .px_3()
+                            .border_b_1()
+                            .border_color(rule(cx))
+                            .child(div().flex_1().min_w_0().one_line().child(path.clone()))
+                            .child(self.action(format!("prune-{path}"), "Prune", false, false, cx, |app, window, cx| {
+                                app.prune_worktrees(window, cx)
+                            })),
+                    );
+                }
+
                 body = body.child(section("Stale branches · no commit in three months", cx));
                 if stale.is_empty() {
                     body = body.child(section("No branch has gone quiet.", cx));

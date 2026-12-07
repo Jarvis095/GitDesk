@@ -763,6 +763,16 @@ pub fn stash(root: &Path, message: Option<&str>) -> Result<String> {
     result(output, "git")
 }
 
+/// Stashes the changes to `paths` only, new files included, and leaves the rest of the tree
+/// alone.
+pub fn stash_paths(root: &Path, paths: &[String]) -> Result<String> {
+    let mut command = git_process(root);
+    command.args(["stash", "push", "--include-untracked", "--"]);
+    command.args(paths);
+    let output = command.output().map_err(|error| format!("Could not start git. {error}"))?;
+    result(output, "git")
+}
+
 /// The newest line Git reported while talking to a remote.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Transfer {
@@ -2282,6 +2292,8 @@ pub struct Xray {
     pub lost: Vec<Lost>,
     /// Secrets in the staged and unstaged changes, and in new files.
     pub secrets: Vec<Secret>,
+    /// Worktrees whose folder is gone.
+    pub prunable: Vec<String>,
 }
 
 /// A commit the reflog remembers but no ref keeps.
@@ -2564,6 +2576,18 @@ pub fn xray(root: &Path) -> Result<Xray> {
             }
         }
     }
+    // Worktrees Git still lists although their folder is gone.
+    if let Ok(output) = git(root, &["worktree", "list", "--porcelain"]) {
+        let mut path = None;
+        for line in output.lines() {
+            if let Some(found) = line.strip_prefix("worktree ") {
+                path = Some(found.to_owned());
+            } else if line.starts_with("prunable") {
+                report.prunable.extend(path.take());
+            }
+        }
+        report.prunable.truncate(20);
+    }
     report.secrets = work_secrets(root)?;
     Ok(report)
 }
@@ -2685,7 +2709,8 @@ mod changed_files_tests {
     use super::{
         ChangedFiles, Commit, FileRow, Plan, Rewrite, Snapshot, Transfer, backup, blame,
         first_bad_commit, fit, format_blame, ignore_pattern, ignore_revision, pickaxe,
-        push_dossier, restore_commit, staged_secrets, transfer_line, worktree_status, xray,
+        push_dossier, restore_commit, staged_secrets, stash_paths, transfer_line, worktree_status,
+        xray,
     };
 
     #[test]
@@ -2857,6 +2882,30 @@ mod changed_files_tests {
         );
         restore_commit(&root, "recovered-loose", &id).unwrap();
         assert!(!xray(&root).unwrap().lost.iter().any(|lost| lost.id == id));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stashing_selected_paths_leaves_the_rest_of_the_tree_alone() {
+        let root = repository("stash-some", "app.txt", "one\n");
+        std::fs::write(root.join("app.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(root.join("other.txt"), "new\n").unwrap();
+        stash_paths(&root, &["other.txt".to_owned()]).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("app.txt")).unwrap(), "one\ntwo\n");
+        assert!(!root.join("other.txt").exists());
+        assert!(super::git(&root, &["stash", "list"]).unwrap().contains("WIP on"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_worktree_is_reported_and_pruned() {
+        let root = repository("worktree", "app.txt", "one\n");
+        let worktree = root.with_extension("wt");
+        super::git(&root, &["worktree", "add", "--quiet", worktree.to_str().unwrap()]).unwrap();
+        std::fs::remove_dir_all(&worktree).unwrap();
+        assert!(xray(&root).unwrap().prunable.iter().any(|path| path.ends_with(".wt")));
+        super::git(&root, &["worktree", "prune"]).unwrap();
+        assert!(xray(&root).unwrap().prunable.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

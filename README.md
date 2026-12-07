@@ -19,7 +19,12 @@ A fast, native Git client for Windows, macOS and Linux, written in Rust with Zed
 
 ## GitDesk and GitHub Desktop
 
-GitHub Desktop is a mature, widely used app, and GitDesk follows its layout on purpose. This is how the two compare, checked against GitHub Desktop’s documentation in November 2026.
+GitHub Desktop is a mature, widely used app, and GitDesk follows its layout on purpose. This is how the two compare, checked against GitHub Desktop’s documentation, release notes and issue tracker in December 2026, when 3.7.2 is the newest release. The speed and memory figures below were measured on 3.7.1.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/comparison-light.svg">
+  <img src="docs/comparison-dark.svg" alt="GitDesk compared with GitHub Desktop. GitDesk opens a repository 1.6 times faster, switches to History 7 times faster and idles in 7.5 times less memory. Only GitDesk has Linux builds, many stashes, stashing chosen files, leak guard, push preview, X-Ray, search by changed lines, blame, bisect, a branch graph, line counts and Sigstore attestations. Both have diffs, syntax colors, spellcheck, cherry-pick and squash, worktrees, pull request checks, AI commit messages and GitHub links. GitHub Desktop is ahead with signed installers, multiple accounts and a longer track record.">
+</picture>
 
 ### Speed and memory
 
@@ -57,6 +62,12 @@ Your times will differ with your computer and repository.
 | Changed files | Numbered rows with added and removed line counts for every file | File names only |
 | Blame | **Show blame** lists the date, commit and author of every line of a file | Not available |
 | Bisect | A guided search for the commit that broke something, answered with **Works here** and **Broken here** | Not available |
+| Leak guard | Warns before you commit, and before you push, when an added line looks like a key or password | Not available; only GitHub’s push protection, after you push |
+| Push preview | **Push** first lists the commits and files that will go, and any secrets among them | Pushes at once |
+| X-Ray | One page for commits on no branch (with **Restore…**), the heaviest tracked files, stale branches and worktrees whose folder is gone | Not available |
+| History search | **Search changed lines** finds the commits that added or removed a piece of text | No commit search in History; it is an open request |
+| Stash | **Stash this change…** stashes only the files you pick | Stashes every change at once |
+| Blame | **Show blame, skipping formatting** steps over commits you marked as formatting-only | Not available |
 | Release integrity | Installers and checksums signed with Sigstore attestations, checked by the built-in updater | Code-signed installers |
 
 GitDesk also uses the same Git credentials as fetch, pull and push for its GitHub sign-in, so there is one account to manage, and the GitHub CLI is not required.
@@ -66,6 +77,7 @@ GitDesk also uses the same Git credentials as fetch, pull and push for its GitHu
 | | GitHub Desktop | GitDesk |
 | --- | --- | --- |
 | Installers | Code-signed and notarized | Not code-signed yet, so Windows and macOS warn the first time you open them |
+| Accounts | Personal and work accounts signed in at once, including several on one GitHub Enterprise server (3.7) | One GitHub sign-in at a time |
 | Track record | Years of releases and a large user base | A young project; 1.0 came out in November 2026 |
 
 Both apps offer:
@@ -143,7 +155,9 @@ GitDesk stores no password or token of its own. The sign-in lives in Git’s cre
 - Amend the last commit and add a co-author from **More options**.
 - Type `:`, `@` or `#` in the commit summary or description, and GitDesk suggests GitHub’s emoji, the repository’s contributors, or its issues and pull requests. Click a suggestion to put it in. Suggestions need a GitHub sign-in and a github.com repository.
 - Words the spell checker does not know are underlined in the commit summary and description. Right-click one for up to three fixes, or click the fix listed under the fields. GitDesk uses the system’s checker on Windows and macOS, and Hunspell or Aspell on Linux when one is installed. Code in backticks, paths, mentions and CamelCase names are left alone.
-- **Show blame**, in **File actions**, lists the date, commit and author of every line of a file.
+- **Leak guard**: when a staged line looks like an AWS, GitHub, Anthropic, Stripe, Slack or Google key, a private key, or a `password = …` style assignment, GitDesk says so above **Commit** and asks before it commits. Values are masked, and only added lines are scanned.
+- Right-click a changed file and choose **Stash this change…** to stash just that file, or the selected files, new ones included. The rest of the working tree stays as it is.
+- **Show blame**, in **File actions**, lists the date, commit and author of every line of a file. **Show blame, skipping formatting** steps over commits you marked with **Mark as formatting commit** in History, which adds them to the repository’s `.git-blame-ignore-revs`.
 
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/blame-light.png">
@@ -168,6 +182,9 @@ GitDesk stores no password or token of its own. The sign-in lives in Git’s cre
 
 - Browse commit history with an optional branch graph, and inspect each commit’s files and diff in a split or unified view.
 - Create a branch or tag from any commit, delete a tag, revert a commit, or undo the latest one. A tag you create goes to the remote with your next push, and **Push** counts it when it is all there is to send. Tags made outside GitDesk stay local.
+- **Search changed lines**, beside the filter in History, lists the commits that added or removed the text you type.
+- **X-Ray** (<kbd>Ctrl</kbd>+<kbd>3</kbd>) scans the repository for what Git hides: possible secrets in your changes, commits the reflog remembers but no branch keeps (**Restore…** puts one on a new branch), the heaviest tracked files, worktrees whose folder is gone (**Prune**), and local branches with no commit in three months (**Delete**; the tip stays in X-Ray’s lost commits). **Rescan** runs it again.
+- **Push** shows what will be sent first: the commits, the changed files, and any possible secrets in the added lines, which turn the button into **Push anyway**.
 - **Recent branches**, at the top of Branches, lists the five branches you switched to last.
 - Reorder or squash commits that are not pushed yet by dragging them. Drop a commit on another to squash it into that one, or on the top or bottom edge of another to move it there. **Move up**, **Move down** and **Squash into previous commit** in **Commit actions** do the same from the keyboard. Uncommitted work is kept, staged as it was. If Git cannot replay the commits in the new order, nothing changes.
 - With a GitHub sign-in, History shows each author’s GitHub picture beside the newest hundred pushed commits of a github.com repository.
@@ -218,7 +235,7 @@ Use <kbd>Cmd</kbd> in place of <kbd>Ctrl</kbd> on macOS.
 
 | Shortcut | Action |
 | --- | --- |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>Ctrl</kbd>+<kbd>2</kbd> | Changes / History |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>Ctrl</kbd>+<kbd>2</kbd> / <kbd>Ctrl</kbd>+<kbd>3</kbd> | Changes / History / X-Ray |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>B</kbd> | Repositories / Branches |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | New branch |
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | Push / Pull / Fetch |

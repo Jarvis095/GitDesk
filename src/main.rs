@@ -2251,6 +2251,22 @@ impl GitDesk {
         );
     }
 
+    /// Forgets worktrees whose folder is gone. Their branches stay.
+    fn prune_worktrees(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask(
+            "Prune the missing worktrees?",
+            "Git forgets worktrees whose folder is gone. Their branches stay.",
+            "Prune",
+            window,
+            cx,
+            |app, window, cx| {
+                app.mutate("Pruning worktrees…", window, cx, |root| {
+                    git::git(root, &["worktree", "prune"])
+                })
+            },
+        );
+    }
+
     fn mutate(
         &mut self,
         label: &str,
@@ -2873,6 +2889,39 @@ impl GitDesk {
                     } else {
                         git::discard(root, &files)
                     }
+                })
+            },
+        );
+    }
+
+    /// Moves the changes to a row, or the selection it belongs to, into a stash.
+    fn stash_file(
+        &mut self,
+        file: &git::FileChange,
+        staged: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths: Vec<String> = self.group(file, staged).into_iter().map(|file| file.path).collect();
+        let (message, detail) = match paths.as_slice() {
+            [_] => (
+                format!("Stash the changes to {}?", file.path),
+                "They leave the working tree and wait in Branches, under Stashes.",
+            ),
+            paths => (
+                format!("Stash the changes to {} files?", paths.len()),
+                "They leave the working tree and wait in Branches, under Stashes.",
+            ),
+        };
+        self.ask(
+            &message,
+            detail,
+            "Stash",
+            window,
+            cx,
+            move |app, window, cx| {
+                app.mutate("Stashing changes…", window, cx, move |root| {
+                    git::stash_paths(root, &paths)
                 })
             },
         );

@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1046" viewBox="0 0 720 1046" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="title">GitDesk compared with GitHub Desktop</title>
+<desc id="desc">GitDesk 1.2.0 against GitHub Desktop 3.7.1 on Windows 11. GitDesk opens a repository 1.6 times faster (350 ms against 570 ms), switches to History 7 times faster (40 ms against 280 ms) and idles in 7.5 times less memory (19 MB against 142 MB). Only GitDesk has: a native Rust app, Linux builds, many stashes, stashing chosen files, leak guard, push preview, X-Ray, search by changed lines, blame, bisect, a branch graph, line counts and Sigstore attestations. Both have: split and unified diffs, syntax colors, spellcheck, cherry-pick and squash, worktrees, pull request checks, AI commit messages and GitHub links. GitHub Desktop is ahead with signed and notarized installers, multiple accounts and a longer track record.</desc>
+<style>.ink{fill:#1f2328}.muted{fill:#59636e}.gd{fill:#0e8a60}.gh{fill:#8c959f}.gdt{fill:#0e8a60}.axis{stroke:#d1d9e0;stroke-width:1;fill:none}.band{fill:#1f23280a}.no{stroke:#c3cad2}.t{font-size:15px;font-weight:600}.s{font-size:13px}.l{font-size:14px}.b{font-weight:600}.big{font-size:30px;font-weight:700}</style>
+<rect x="0" y="5" width="10" height="10" rx="2" class="gd"/><text x="16" y="15" class="s ink">GitDesk 1.2.0</text>
+<rect x="128" y="5" width="10" height="10" rx="2" class="gh"/><text x="144" y="15" class="s ink">GitHub Desktop 3.7.1</text>
+<text x="718" y="15" text-anchor="end" class="s muted">Windows 11 · ComfyUI clone, 6,178 commits</text>
+<text x="0" y="56" class="t ink">Open a repository</text>
+<text x="0" y="92" class="big gdt">1.6×</text>
+<text x="72" y="92" class="l muted">faster</text>
+<text x="0" y="112" class="s muted">GitDesk</text>
+<rect x="0" y="118" width="92.1" height="14" rx="4" class="gd"/>
+<text x="100.1" y="130" class="l ink b">350 ms</text>
+<text x="0" y="156" class="s muted">GitHub Desktop</text>
+<rect x="0" y="162" width="150.0" height="14" rx="4" class="gh"/>
+<text x="158.0" y="174" class="l ink">570 ms</text>
+<text x="248" y="56" class="t ink">Switch to History</text>
+<text x="248" y="92" class="big gdt">7×</text>
+<text x="288" y="92" class="l muted">faster</text>
+<text x="248" y="112" class="s muted">GitDesk</text>
+<rect x="248" y="118" width="21.4" height="14" rx="4" class="gd"/>
+<text x="277.4" y="130" class="l ink b">40 ms</text>
+<text x="248" y="156" class="s muted">GitHub Desktop</text>
+<rect x="248" y="162" width="150.0" height="14" rx="4" class="gh"/>
+<text x="406.0" y="174" class="l ink">280 ms</text>
+<text x="496" y="56" class="t ink">Memory once idle</text>
+<text x="496" y="92" class="big gdt">7.5×</text>
+<text x="568" y="92" class="l muted">less</text>
+<text x="496" y="112" class="s muted">GitDesk</text>
+<rect x="496" y="118" width="20.1" height="14" rx="4" class="gd"/>
+<text x="524.1" y="130" class="l ink b">19 MB</text>
+<text x="496" y="156" class="s muted">GitHub Desktop</text>
+<rect x="496" y="162" width="150.0" height="14" rx="4" class="gh"/>
+<text x="654.0" y="174" class="l ink">142 MB</text>
+<text x="0" y="218" class="s muted">Shorter bars are better. Median of six launches; memory is the median of three.</text>
+<text x="530" y="246" text-anchor="middle" class="s ink b">GitDesk</text>
+<text x="640" y="246" text-anchor="middle" class="s ink b">GitHub Desktop</text>
+<path d="M0 268.5H720" class="axis"/>
+<text x="0" y="264" class="s muted b">ONLY IN GITDESK</text>
+<rect x="-8" y="278" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="297" class="l ink">Native Rust app</text>
+<text x="188" y="297" class="s muted">Drawn on the GPU, no bundled Chromium</text>
+<circle cx="530" cy="292" r="9" class="gd"/><path d="M525.8 292.2L528.8 295.2L534.4 288.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 292H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<text x="0" y="325" class="l ink">Linux</text>
+<text x="188" y="325" class="s muted">Official builds for x86-64 and ARM64</text>
+<circle cx="530" cy="320" r="9" class="gd"/><path d="M525.8 320.2L528.8 323.2L534.4 316.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 320H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<rect x="-8" y="334" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="353" class="l ink">Many stashes</text>
+<text x="188" y="353" class="s muted">Each one listed, applied or dropped alone</text>
+<circle cx="530" cy="348" r="9" class="gd"/><path d="M525.8 348.2L528.8 351.2L534.4 344.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 348H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<text x="0" y="381" class="l ink">Stash chosen files</text>
+<text x="188" y="381" class="s muted">The rest of the working tree stays put</text>
+<circle cx="530" cy="376" r="9" class="gd"/><path d="M525.8 376.2L528.8 379.2L534.4 372.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 376H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<rect x="-8" y="390" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="409" class="l ink">Leak guard</text>
+<text x="188" y="409" class="s muted">Warns before you commit and before you push</text>
+<circle cx="530" cy="404" r="9" class="gd"/><path d="M525.8 404.2L528.8 407.2L534.4 400.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 404H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<text x="0" y="437" class="l ink">Push preview</text>
+<text x="188" y="437" class="s muted">Commits, files and secrets, before they go</text>
+<circle cx="530" cy="432" r="9" class="gd"/><path d="M525.8 432.2L528.8 435.2L534.4 428.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 432H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<rect x="-8" y="446" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="465" class="l ink">X-Ray</text>
+<text x="188" y="465" class="s muted">Lost commits, heavy files, stale branches</text>
+<circle cx="530" cy="460" r="9" class="gd"/><path d="M525.8 460.2L528.8 463.2L534.4 456.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 460H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<text x="0" y="493" class="l ink">Search changed lines</text>
+<text x="188" y="493" class="s muted">Commits that added or removed some text</text>
+<circle cx="530" cy="488" r="9" class="gd"/><path d="M525.8 488.2L528.8 491.2L534.4 484.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 488H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<rect x="-8" y="502" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="521" class="l ink">Blame</text>
+<text x="188" y="521" class="s muted">Every line, and can skip formatting commits</text>
+<circle cx="530" cy="516" r="9" class="gd"/><path d="M525.8 516.2L528.8 519.2L534.4 512.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 516H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<text x="0" y="549" class="l ink">Bisect</text>
+<text x="188" y="549" class="s muted">Guided: Works here / Broken here</text>
+<circle cx="530" cy="544" r="9" class="gd"/><path d="M525.8 544.2L528.8 547.2L534.4 540.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 544H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<rect x="-8" y="558" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="577" class="l ink">Branch graph</text>
+<text x="188" y="577" class="s muted">Beside the commit list in History</text>
+<circle cx="530" cy="572" r="9" class="gd"/><path d="M525.8 572.2L528.8 575.2L534.4 568.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 572H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<text x="0" y="605" class="l ink">Line counts</text>
+<text x="188" y="605" class="s muted">Added and removed lines for every file</text>
+<circle cx="530" cy="600" r="9" class="gd"/><path d="M525.8 600.2L528.8 603.2L534.4 596.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 600H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<rect x="-8" y="614" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="633" class="l ink">Sigstore attestations</text>
+<text x="188" y="633" class="s muted">Installers checked by the built-in updater</text>
+<circle cx="530" cy="628" r="9" class="gd"/><path d="M525.8 628.2L528.8 631.2L534.4 624.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M636 628H644" class="no" stroke-width="2" stroke-linecap="round"/>
+<path d="M0 664.5H720" class="axis"/>
+<text x="0" y="660" class="s muted b">IN BOTH</text>
+<rect x="-8" y="674" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="693" class="l ink">Split and unified diffs</text>
+<text x="188" y="693" class="s muted">Whole-file view, single-line staging</text>
+<circle cx="530" cy="688" r="9" class="gd"/><path d="M525.8 688.2L528.8 691.2L534.4 684.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="688" r="9" class="gh"/><path d="M635.8 688.2L638.8 691.2L644.4 684.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="721" class="l ink">Syntax colors</text>
+<text x="188" y="721" class="s muted">30+ languages, image swipe and onion skin</text>
+<circle cx="530" cy="716" r="9" class="gd"/><path d="M525.8 716.2L528.8 719.2L534.4 712.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="716" r="9" class="gh"/><path d="M635.8 716.2L638.8 719.2L644.4 712.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="-8" y="730" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="749" class="l ink">Spellcheck and suggestions</text>
+<text x="188" y="749" class="s muted">Emoji, @mention and #issue in messages</text>
+<circle cx="530" cy="744" r="9" class="gd"/><path d="M525.8 744.2L528.8 747.2L534.4 740.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="744" r="9" class="gh"/><path d="M635.8 744.2L638.8 747.2L644.4 740.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="777" class="l ink">Commit surgery</text>
+<text x="188" y="777" class="s muted">Cherry-pick, squash and drag to reorder</text>
+<circle cx="530" cy="772" r="9" class="gd"/><path d="M525.8 772.2L528.8 775.2L534.4 768.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="772" r="9" class="gh"/><path d="M635.8 772.2L638.8 775.2L644.4 768.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="-8" y="786" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="805" class="l ink">Worktrees</text>
+<text x="188" y="805" class="s muted">Create, open, rename and delete</text>
+<circle cx="530" cy="800" r="9" class="gd"/><path d="M525.8 800.2L528.8 803.2L534.4 796.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="800" r="9" class="gh"/><path d="M635.8 800.2L638.8 803.2L644.4 796.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="833" class="l ink">Pull requests</text>
+<text x="188" y="833" class="s muted">Checks, notifications, protected-branch warnings</text>
+<circle cx="530" cy="828" r="9" class="gd"/><path d="M525.8 828.2L528.8 831.2L534.4 824.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="828" r="9" class="gh"/><path d="M635.8 828.2L638.8 831.2L644.4 824.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="-8" y="842" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="861" class="l ink">AI commit messages</text>
+<text x="188" y="861" class="s muted">Claude with your key; Copilot</text>
+<circle cx="530" cy="856" r="9" class="gd"/><path d="M525.8 856.2L528.8 859.2L534.4 852.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="856" r="9" class="gh"/><path d="M635.8 856.2L638.8 859.2L644.4 852.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="889" class="l ink">GitHub links</text>
+<text x="188" y="889" class="s muted">Open with GitHub Desktop, self-updating</text>
+<circle cx="530" cy="884" r="9" class="gd"/><path d="M525.8 884.2L528.8 887.2L534.4 880.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="640" cy="884" r="9" class="gh"/><path d="M635.8 884.2L638.8 887.2L644.4 880.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M0 920.5H720" class="axis"/>
+<text x="0" y="916" class="s muted b">WHERE GITHUB DESKTOP IS AHEAD</text>
+<rect x="-8" y="930" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="949" class="l ink">Signed installers</text>
+<text x="188" y="949" class="s muted">Code-signed and notarized; GitDesk not yet</text>
+<path d="M526 944H534" class="no" stroke-width="2" stroke-linecap="round"/>
+<circle cx="640" cy="944" r="9" class="gh"/><path d="M635.8 944.2L638.8 947.2L644.4 940.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="977" class="l ink">Multiple accounts</text>
+<text x="188" y="977" class="s muted">Personal and work at once (3.7)</text>
+<path d="M526 972H534" class="no" stroke-width="2" stroke-linecap="round"/>
+<circle cx="640" cy="972" r="9" class="gh"/><path d="M635.8 972.2L638.8 975.2L644.4 968.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="-8" y="986" width="736" height="28" rx="6" class="band"/>
+<text x="0" y="1005" class="l ink">Track record</text>
+<text x="188" y="1005" class="s muted">Years of releases; GitDesk 1.0 is new</text>
+<path d="M526 1000H534" class="no" stroke-width="2" stroke-linecap="round"/>
+<circle cx="640" cy="1000" r="9" class="gh"/><path d="M635.8 1000.2L638.8 1003.2L644.4 996.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="1036" class="s muted">GitHub Desktop details checked in December 2026 against release 3.7.2, its documentation and its issue tracker.</text>
+</svg>
