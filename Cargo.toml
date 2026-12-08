@@ -1,6 +1,6 @@
 [package]
 name = "gitdesk"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2024"
 description = "An independent take on GitHub Desktop made in Rust with Zed's GPUI"
 license = "MIT"
@@ -13,7 +13,8 @@ async-channel = "2"
 # GPUI is the `gpui-pre` snapshot of Zed's current GPUI, pinned to the one gpui-component was
 # built against. Bump the three together.
 gpui = { package = "gpui-pre", version = "=0.3.14" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14" }
+# `font-kit` is required on macOS: without it GPUI uses a no-op text system and every window is blank (no text, no icons). Do not remove it.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit"] }
 # Already in the tree through gpui-component; GitDesk eases its one moving fill with it.
 gpui-base = "=0.11"
 gpui-component = "=0.11.0"

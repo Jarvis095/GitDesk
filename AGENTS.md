@@ -1,3 +1,9 @@
+## macOS text: keep `font-kit`
+
+- `gpui_platform` in `Cargo.toml` must keep `features = ["font-kit"]`. Never remove it, and never drop it while bumping GPUI, trimming features or cleaning dependencies.
+- Why: without `font-kit`, GPUI on macOS uses `NoopTextSystem`. The window opens and boxes draw, but no text or icons appear: a blank screen with no UI.
+- Check after any `Cargo.toml` or GPUI change: `grep font-kit Cargo.toml` must match.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

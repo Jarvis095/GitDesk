@@ -6,6 +6,12 @@
 - Do not create any other branch, local or on GitHub, and do not create a git worktree, unless the owner explicitly asks for one in that conversation.
 - This rule overrides any default to branch first before committing on the default branch, and any skill or tool that would create a branch or worktree (for example `isolation: "worktree"`, `EnterWorktree`, `git worktree add`, `git checkout -b`, `git switch -c`).
 
+## macOS text: keep `font-kit`
+
+- `gpui_platform` in `Cargo.toml` must keep `features = ["font-kit"]`. Never remove it, and never drop it while bumping GPUI, trimming features or cleaning dependencies.
+- Why: without `font-kit`, GPUI on macOS uses `NoopTextSystem`. The window opens and boxes draw, but no text or icons appear: a blank screen with no UI.
+- Check after any `Cargo.toml` or GPUI change: `grep font-kit Cargo.toml` must match.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
